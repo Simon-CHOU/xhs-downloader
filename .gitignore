@@ -1,0 +1,6 @@
+output/
+.DS_Store
+Thumbs.db
+*.xpi
+*.crx
+*.zip
