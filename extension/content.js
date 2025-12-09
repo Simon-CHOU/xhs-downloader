@@ -40,21 +40,54 @@ const absolutize = (u) => {
   try { return new URL(u, location.href).href; } catch { return null; }
 };
 
-const collectFromImgs = () => Array.from(document.querySelectorAll('img'))
-  .map((e) => e.getAttribute('src') || e.getAttribute('data-src') || e.currentSrc)
-  .filter(Boolean)
-  .map(absolutize);
+const collectFromImgs = () => {
+  // 只收集主要内容区域的图片
+  const contentSelectors = [
+    '.swiper-slide:not(.swiper-slide-duplicate) img',
+    '.note-content img',
+    '.main-content img',
+    '.detail-content img',
+    '[data-testid="note-content"] img',
+    '.note-images img',
+    '.photo-detail__images img'
+  ];
 
-const collectFromVideos = () => {
   const urls = [];
-  const vids = Array.from(document.querySelectorAll('video'));
-  vids.forEach((v) => {
-    [v.currentSrc, v.getAttribute('src')].filter(Boolean).forEach((u) => urls.push(u));
-    Array.from(v.querySelectorAll('source')).forEach((s) => {
-      const u = s.getAttribute('src');
-      if (u) urls.push(u);
+  contentSelectors.forEach(selector => {
+    const imgs = document.querySelectorAll(selector);
+    imgs.forEach((e) => {
+      const src = e.getAttribute('src') || e.getAttribute('data-src') || e.currentSrc;
+      if (src) urls.push(src);
     });
   });
+
+  return urls.map(absolutize);
+};
+
+const collectFromVideos = () => {
+  // 只收集主要内容区域的视频
+  const contentSelectors = [
+    '.swiper-slide:not(.swiper-slide-duplicate) video',
+    '.note-content video',
+    '.main-content video',
+    '.detail-content video',
+    '[data-testid="note-content"] video',
+    '.note-images video',
+    '.photo-detail__images video'
+  ];
+
+  const urls = [];
+  contentSelectors.forEach(selector => {
+    const vids = document.querySelectorAll(selector);
+    vids.forEach((v) => {
+      [v.currentSrc, v.getAttribute('src')].filter(Boolean).forEach((u) => urls.push(u));
+      Array.from(v.querySelectorAll('source')).forEach((s) => {
+        const u = s.getAttribute('src');
+        if (u) urls.push(u);
+      });
+    });
+  });
+
   return urls.map(absolutize);
 };
 
@@ -90,7 +123,31 @@ const collectFromScripts = () => {
 const normalizeAndFilter = (urls) => {
   const u = urls.filter(Boolean).map((x) => x.split('#')[0]);
   const allowHost = (h) => /xiaohongshu\.com|xhscdn\.com/.test(h);
-  const extOk = (x) => /(\.(jpg|jpeg|png|webp|gif|mp4|mov)($|\?))/.test(x) || /webp_\d+(\?|$)/.test(x);
+
+  // 只保留高质量的内容：
+  // 1. webp格式的图片（特别是webp_3等高质量格式）
+  // 2. 视频文件（mp4, mov）
+  // 3. LivePhoto（通常以特定格式标识）
+  const extOk = (x) => {
+    // 高质量webp图片 - 优先保留webp_3格式
+    if (/webp_[23]/.test(x)) return true;
+    if (/\.webp(\?|$)/.test(x) && x.includes('xhscdn')) return true;
+
+    // 视频文件
+    if (/\.(mp4|mov)(\?|$)/.test(x)) return true;
+
+    // LivePhoto相关（LivePhoto通常是图片序列或特殊格式）
+    if (/livephoto|live[_-]?photo/i.test(x)) return true;
+
+    // 排除小图标、头像等
+    if (/(avatar|icon|logo|badge|favicon)/i.test(x)) return false;
+    if (/_\d+x\d+/.test(x)) return false; // 排除带尺寸的小图
+    if (/webp_[01456789]/.test(x)) return false; // 排除低质量webp
+    if (/safari-note-webp/.test(x) && !/webp_[23]/.test(x)) return false; // 排除低质量safari webp
+
+    return false;
+  };
+
   const set = new Set();
   u.forEach((x) => {
     try {
@@ -107,8 +164,8 @@ const collectAll = () => {
   const urls = [
     ...collectFromImgs(),
     ...collectFromVideos(),
-    ...collectFromBackgrounds(),
-    ...collectFromScripts()
+    // ...collectFromBackgrounds(),  // 不收集背景图片，避免下载装饰性图片
+    // ...collectFromScripts()        // 不收集脚本中的图片，避免下载小图标
   ];
   return normalizeAndFilter(urls);
 };
